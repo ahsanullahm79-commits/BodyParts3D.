@@ -1,0 +1,132 @@
+<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;background:#05080a;color:#f2ead8;font-family:sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0;transform:scaleX(-1)}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#ui{position:fixed;left:0;right:0;bottom:0;padding:16px 20px;background:rgba(5,8,10,.8)}
+input{width:100%;accent-color:#e8dcc0}
+.r{display:flex;justify-content:space-between;font-size:14px}
+#note{font-size:13px;margin:8px 0 0;line-height:1.5}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script></head><body>
+<div id="stage"><video id="v" autoplay playsinline muted></video><canvas id="c"></canvas></div>
+<div id="ui"><input id="s" type="range" min="0" max="2" step="0.01" value="1">
+<div class="r"><span>त्वचा</span><span>खोपड़ी</span><span>दिमाग़</span></div><div class="r" style="margin-top:10px">काटें</div><input id="cut" type="range" min="0" max="1" step="0.01" value="0"><p id="note">लोड हो रहा है…</p></div>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const note=document.getElementById('note'), v=document.getElementById('v'), s=document.getElementById('s');
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const renderer=new THREE.WebGLRenderer({canvas:document.getElementById('c'),alpha:true,antialias:true});
+const scene=new THREE.Scene(), cam=new THREE.OrthographicCamera(-1,1,1,-1,-5000,5000);
+scene.add(new THREE.HemisphereLight(0xfff4e0,0x302420,1.6));
+const sun=new THREE.DirectionalLight(0xffffff,1.8); sun.position.set(-1,1,2); scene.add(sun);
+
+const head=new THREE.Group(), skull=new THREE.Group(), brain=new THREE.Group();
+head.add(skull,brain); head.visible=false; scene.add(head);
+renderer.localClippingEnabled=true;
+const plane=new THREE.Plane();
+const mat=color=>new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,clipping:true,clippingPlanes:[plane],
+uniforms:{c:{value:new THREE.Color(color)},o:{value:1}},
+vertexShader:`#include <clipping_planes_pars_vertex>
+varying vec3 n;void main(){n=normalize(normalMatrix*normal);vec4 mvPosition=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mvPosition;
+#include <clipping_planes_vertex>
+}`,
+fragmentShader:`#include <clipping_planes_pars_fragment>
+uniform vec3 c;uniform float o;varying vec3 n;void main(){
+#include <clipping_planes_fragment>
+float f=1.-abs(normalize(n).z);gl_FragColor=vec4(c,o*(.08+.85*f*f));}`});
+const bone=mat(0xcfe8ff), dark=mat(0), tooth=mat(0xffffff), pink=mat(0xffb59a);
+dark.visible=false;
+function mesh(g,m,parent,x,y,z){const o=new THREE.Mesh(g,m);o.position.set(x||0,y||0,z||0);parent.add(o);return o;}
+function shaped(fn){const g=new THREE.SphereGeometry(1,128,96),p=g.attributes.position,d=V();
+ for(let i=0;i<p.count;i++){d.fromBufferAttribute(p,i).normalize();const q=fn(d);p.setXYZ(i,q.x,q.y,q.z);}
+ g.computeVertexNormals();return g;}
+const near=(d,c,w)=>Math.exp(-d.distanceToSquared(c)/(w*w));
+const eyeL=V(-.4,-.3,.87).normalize(), eyeR=V(.4,-.3,.87).normalize(), nose=V(0,-.55,.83).normalize();
+mesh(shaped(d=>{
+ const dent=.2*(near(d,eyeL,.23)+near(d,eyeR,.23))+.12*near(d,nose,.13);
+ const low=d.y<-.5?1+(d.y+.5)*.5:1;
+ return V(d.x*.55*low,d.y*.62,d.z*.65*low).multiplyScalar(1-dent);
+}),bone,skull,0,.22,-.12);
+[-.21,.21].forEach(x=>mesh(new THREE.SphereGeometry(.115,32,24),dark,skull,x,.03,.31).scale.set(1.15,.95,.5));
+mesh(new THREE.ConeGeometry(.075,.15,3),dark,skull,0,-.17,.41);
+const jaw=new THREE.CatmullRomCurve3([V(-.46,-.08,-.1),V(-.37,-.52,.1),V(-.2,-.68,.32),V(0,-.72,.38),V(.2,-.68,.32),V(.37,-.52,.1),V(.46,-.08,-.1)]);
+mesh(new THREE.TubeGeometry(jaw,80,.065,16),bone,skull);
+const maxilla=new THREE.CatmullRomCurve3([V(-.3,-.3,.2),V(-.16,-.34,.41),V(0,-.35,.45),V(.16,-.34,.41),V(.3,-.3,.2)]);
+mesh(new THREE.TubeGeometry(maxilla,48,.065,12),bone,skull);
+for(let i=-6;i<=6;i++){const a=i*.13,x=Math.sin(a)*.34,z=.14+Math.cos(a)*.31;
+ [-.43,-.53].forEach(y=>mesh(new THREE.CapsuleGeometry(.018,.055,4,8),tooth,skull,x,y,z).rotation.y=a);}
+[-1,1].forEach(side=>mesh(shaped(d=>{
+ const f=1-.07*Math.abs(Math.sin(11*d.x+3*Math.sin(8*d.y))+Math.sin(10*d.z+3*Math.sin(9*d.x)))/2;
+ return V(d.x*.24*f,d.y*.36*f*(d.y<0?.7:1),d.z*.54*f);
+}),pink,brain,side*.23,.39,-.13));
+mesh(new THREE.SphereGeometry(.17,32,24),pink,brain,0,.12,-.45).scale.set(1.5,.8,1);
+mesh(new THREE.CylinderGeometry(.07,.055,.35,20),pink,brain,0,-.02,-.22).rotation.x=.3;
+
+const notes=['त्वचा: शरीर की बाहरी सुरक्षा परत।','खोपड़ी: दिमाग़ को बचाती है और चेहरे को आकार देती है।','दिमाग़: शरीर के कामों का तालमेल करता है।'];
+function layers(){const x=+s.value,k=Math.min(x,1),b=Math.max(x-1,0);
+ bone.uniforms.o.value=tooth.uniforms.o.value=k*(1-.7*b);
+ skull.visible=k>.01; pink.uniforms.o.value=b; brain.visible=b>.01; note.textContent=notes[Math.round(x)];}
+const cut=document.getElementById('cut');
+let mri=null;
+const mriBox=new THREE.Group(), turn=new THREE.Group();
+turn.rotation.set(-Math.PI/2,0,Math.PI); mriBox.add(turn); head.add(mriBox); mriBox.visible=false;
+import('three/addons/loaders/NRRDLoader.js').then(({NRRDLoader})=>new NRRDLoader().load(
+ 'https://raw.githubusercontent.com/mrdoob/three.js/r160/examples/models/nrrd/I.nrrd',volume=>{
+ const n=volume.RASDimensions, slice=volume.extractSlice('y',Math.floor(n[1]/2)), mt=slice.mesh.material;
+ mt.blending=THREE.AdditiveBlending; mt.depthWrite=false; mt.transparent=true; mt.side=THREE.DoubleSide;
+ turn.add(slice.mesh); mriBox.scale.setScalar(1.45/n[2]); mriBox.position.set(0,.1,-.1);
+ mri={slice,n:n[1],last:-1};
+},undefined,()=>{note.textContent='MRI डेटा लोड नहीं हुआ। इंटरनेट जाँचकर पेज दोबारा खोलें।';}));
+function showSlice(z){
+ if(!mri)return; mriBox.visible=+cut.value>.01; if(!mriBox.visible)return;
+ const t=(z-mriBox.position.z)/(mriBox.scale.x*mri.n)+.5;
+ const i=Math.max(0,Math.min(mri.n-1,Math.round(t*(mri.n-1))));
+ if(i!==mri.last){mri.last=i; mri.slice.index=i; mri.slice.repaint();}
+}
+function fit(file,group,material,height,center){
+ new GLTFLoader().load(file,g=>{
+  const o=g.scene, box=new THREE.Box3().setFromObject(o), k=height/box.getSize(V()).y;
+  o.scale.multiplyScalar(k); o.position.sub(box.getCenter(V()).multiplyScalar(k)).add(center);
+  o.traverse(c=>{if(c.isMesh)c.material=material;});
+  group.clear(); group.add(o);
+ },undefined,()=>{});
+}
+fit('skull.glb',skull,bone,1.55,V(0,.03,-.1));
+fit('brain.glb',brain,pink,.85,V(0,.33,-.13));
+s.oninput=layers;
+
+async function start(){
+ const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+ const files=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+ const tracker=await vision.FaceLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'},runningMode:'VIDEO',numFaces:1,outputFacialTransformationMatrixes:true});
+ v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480}});
+ await v.play();
+ const w=v.videoWidth,h=v.videoHeight;
+ renderer.setSize(w,h,false); cam.left=-w/2;cam.right=w/2;cam.top=h/2;cam.bottom=-h/2;cam.updateProjectionMatrix();
+ layers();
+ const m=new THREE.Matrix4(),q=new THREE.Quaternion(),a=V(),b=V(); let last=-1;
+ (function loop(){
+  if(v.currentTime!==last){last=v.currentTime;
+   const r=tracker.detectForVideo(v,performance.now()), p=r.faceLandmarks[0], t=r.facialTransformationMatrixes[0];
+   if(p&&t){
+    const at=(o,i)=>o.set(p[i].x*w-w/2,h/2-p[i].y*h,-p[i].z*w);
+    at(a,234);at(b,454);
+    const size=a.distanceTo(b); a.add(b).multiplyScalar(.5);
+    m.fromArray(t.data).decompose(b,q,V());
+    const first=!head.visible;
+    head.position.lerp(a,first?1:.6); head.quaternion.slerp(q,first?1:.6);
+    head.scale.setScalar(first?size:THREE.MathUtils.lerp(head.scale.x,size,.4));
+   }
+   head.visible=!!p; if(!p)note.textContent='चेहरा कैमरे के सामने लाएँ।'; else layers();
+   head.updateMatrixWorld();
+   const z=.9-1.2*cut.value; showSlice(z);
+   plane.set(V(0,0,-1),z).applyMatrix4(head.matrixWorld);
+   renderer.render(scene,cam);
+  }
+  requestAnimationFrame(loop);
+ })();
+}
+start().catch(e=>note.textContent='शुरू नहीं हुआ। इंटरनेट और कैमरा जाँचें। ('+e.message+')');
+</script></body></html>
